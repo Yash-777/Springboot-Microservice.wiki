@@ -1,4 +1,6 @@
 
+
+
 <table>
   <tr>
     <th>Main Service<br/>Entity & Repository</th>
@@ -245,14 +247,328 @@ spring:
 
 ----
 
+> Eureka: Service Registry & Discovery
+
+Eureka is Netflix's service registry that solves: "How do microservices find each other when they're running on different ports/servers?"
+
+<table>
+  <tr>
+    <th>Eureka Server Setup</th>
+    <th>Eureka Client Setup</th>
+  </tr>
+
+  <tr>
+    <td>
+1. Add Dependencies (pom.xml):
+      <pre lang="xml">
+&lt;dependency&gt;
+    &lt;groupId&gt;org.springframework.cloud&lt;/groupId&gt;
+    &lt;artifactId&gt;spring-cloud-starter-netflix-eureka-server&lt;/artifactId&gt;
+&lt;/dependency&gt;
+      </pre>
+2. Enable Eureka Server:
+      <pre lang="java">
+@SpringBootApplication
+@EnableEurekaServer
+public class EurekaServerApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(EurekaServerApplication.class, args);
+    }
+}
+      </pre>
+3. Configure (application.yml):
+      <pre lang="yml">
+server:
+  port: 8761
+<br/>
+eureka:
+  client:
+    register-with-eureka: false  # Don't register itself
+    fetch-registry: false        # Don't fetch from itself
+</pre>
+Access: <b>http://localhost:8761 (Dashboard shows all registered services)</b>
+    </td>
+    <td>
+1. Add Dependencies:
+      <pre lang="xml">
+&lt;dependency&gt;
+    &lt;groupId&gt;org.springframework.cloud&lt;/groupId&gt;
+    &lt;artifactId&gt;spring-cloud-starter-netflix-eureka-client&lt;/artifactId&gt;
+&lt;/dependency&gt;
+</pre>
+2. Enable Discovery Client:
+      <pre lang="java">
+@SpringBootApplication
+@EnableDiscoveryClient  // or @EnableEurekaClient
+public class UserServiceApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(UserServiceApplication.class, args);
+    }
+}
+</pre>
+3. Configure (application.yml):
+      <pre lang="yml">
+spring:
+  application:
+    name: user-service  # Service name in registry
+<br/>
+server:
+  port: 8081
+<br/>
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/  # Eureka server URL
+  instance:
+    prefer-ip-address: true
+      </pre>
+    </td>
+  </tr>
+</table>
+
+How Services Communicate
+
+<table>
+  <tr>
+    <th>Using RestTemplate:</th>
+    <th>Using OpenFeign (cleaner approach):</th>
+  </tr>
+
+  <tr>
+    <td>
+      <pre lang="java">
+@Configuration
+public class AppConfig {
+    @Bean
+    @LoadBalanced  // Enables service name resolution
+    public RestTemplate restTemplate() {
+        return new RestTemplate();
+    }
+}
+<br/>
+@Service
+public class OrderService {
+    @Autowired
+    private RestTemplate restTemplate;
+<br/> 
+    public User getUser(Long userId) {
+        //String url = "http://localhost:8081/users/" + userId;
+        // Use SERVICE NAME instead of hardcoded URL
+        String url = "http://user-service/users/" + userId;
+        return restTemplate.getForObject(url, User.class);
+    }
+}
+</pre>
+    </td>
+    <td>
+      <pre lang="java">
+@FeignClient(name = "user-service")
+public interface UserClient {
+    @GetMapping("/users/{id}")
+    User getUserById(@PathVariable Long id);
+}
+<br/>
+@Service
+public class OrderService {
+    @Autowired
+    private UserClient userClient;
+<br/>
+    public User getUser(Long userId) {
+        return userClient.getUserById(userId);
+    }
+}
+      </pre>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <th>The Solution: Eureka Server (Registry)</th>
+    <th>How It Works</th>
+  </tr>
+
+  <tr>
+    <td>
+      <pre lang="java">
+Eureka Server = Phone book for microservices
+┌─────────────────────┐
+│   Eureka Server     │  ← Central registry
+│   (Port 8761)       │
+└─────────────────────┘
+         ↑
+    Register & Discover
+         ↓
+┌────────┴────────┬─────────┬──────────┐
+│  User Service   │ Product │  Order   │
+│  :8081, :8082   │ Service │  Service │
+└─────────────────┴─────────┴──────────┘
+</pre>
+When Eureka returns multiple instances like localhost:8081, localhost:8082, the request goes through client-side load balancing.
+<br/>(Default Behavior: Round Robin)<br/>@LoadBalanced  // This enables load balancing
+    </td>
+    <td>
+<ul>
+<li>Startup: User Service starts and registers with Eureka Server
+<br/>Sends: "I'm user-service at localhost:8081"
+<li>Heartbeat: Every 30 seconds, sends "I'm still alive"
+<li>Discovery: Order Service needs User Service
+<br/>Asks Eureka: "Where is user-service?"
+<br/>Gets: "localhost:8081, localhost:8082" (if multiple instances)
+<li>Load Balancing: Ribbon automatically distributes requests across instances
+<li>Self-Preservation: If &lt;85% services send heartbeats, Eureka stops evicting services (assumes network issue, not service failure)
+</ul>
+    </td>
+  </tr>
+</table>
+
+----
+
+> Spring Cloud Gateway
+
+Spring Cloud Gateway is an API Gateway that provides a single entry point for all microservices. It routes requests, handles cross-cutting concerns, and acts as a reverse proxy.
+
+<table>
+  <tr>
+    <th>Without Gateway:</th>
+    <th>With Gateway:</th>
+  </tr>
+
+  <tr>
+    <td>
+      <pre lang="java">
+Mobile App → User Service (localhost:8081)
+          → Product Service (localhost:8082)
+          → Order Service (localhost:8083)
+          → Payment Service (localhost:8084)
+<br/>
+Problems:
+- Client knows all service URLs
+- CORS on every service
+- Authentication duplicated everywhere
+- No centralized logging/monitoring
+</pre>
+    </td>
+    <td>
+      <pre lang="java">
+Mobile App → Gateway (localhost:8080) → Routes to correct service based on path's
+                ↓
+        ┌───────┼───────┬────────┐
+        ↓       ↓       ↓        ↓
+     User   Product   Order   Payment
+    Service Service Service Service
+</pre>   </td>
+  </tr>
+</table>
+
+Spring Cloud Gateway Setup
+<table>
+  <tr>
+    <th>Dependencies</th>
+    <th>Route Configuration</th>
+  </tr>
+
+  <tr>
+    <td>
+1. Dependencies (pom.xml):
+      <pre lang="xml">
+&lt;dependency&gt;
+    &lt;groupId&gt;org.springframework.cloud&lt;/groupId&gt;
+    &lt;artifactId&gt;spring-cloud-starter-gateway&lt;/artifactId&gt;
+&lt;/dependency&gt;
+&lt;dependency&gt;
+    &lt;groupId&gt;org.springframework.cloud&lt;/groupId&gt;
+    &lt;artifactId&gt;spring-cloud-starter-netflix-eureka-client&lt;/artifactId&gt;
+&lt;/dependency&gt;
+</pre><hr/>
+2. Main Application:
+<pre lang="java">
+@SpringBootApplication
+@EnableDiscoveryClient
+public class GatewayApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(GatewayApplication.class, args);
+    }
+}
+</pre>
+    </td>
+    <td>
+Route Configuration (application.yml):
+      <pre lang="yml">
+server:
+  port: 8080
+<br/>
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      routes:
+        - id: user-service
+          uri: lb://user-service  # lb = load balanced from Eureka
+          predicates:
+            - Path=/users/**
+          filters:
+            - StripPrefix=0
+        - id: product-service
+          uri: lb://product-service
+          predicates:
+            - Path=/products/**    
+        - id: order-service
+          uri: lb://order-service
+          predicates:
+            - Path=/orders/**
+<br/>
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+</pre>   </td>
+  </tr>
+</table>
+
+<details><summary>Hystrix Dashboard (❌ DEPRECATED) - Circuit Breaker Monitoring, <code>New (Current) - Resilience4j</code></summary>
+
+Hystrix is Netflix's **fault tolerance library** that implements the **Circuit Breaker pattern**. The Hystrix Dashboard visualizes real-time health and metrics of your services.
+
+What is Circuit Breaker?
+<ul>When a service fails repeatedly, the circuit breaker:
+<li>Opens - Stops calling the failing service
+<li>Returns fallback - Executes backup method immediately
+<li>Half-Open - Periodically retries to check if service recovered
+<li>Closes - Resumes normal operation if service is healthy
+</ul>
+
+```
+Normal → Failures → Circuit Opens → Fallback → Retry → Recovered
+(Closed)  (Errors)   (Open)         (Fast Fail)  (Half-Open) (Closed)
+```
+
+Hystrix Dependencies - Important Update ⚠️
+
+These dependencies are DEPRECATED and NO LONGER AVAILABLE in recent Spring Cloud versions.
+```xml
+<!-- ❌ These don't work in newer Spring Boot versions -->
+<dependency>
+    <groupId>org.springframework.cloud</groupId>
+    <artifactId>spring-cloud-starter-netflix-hystrix</artifactId>
+</dependency>
+<dependency>
+    <groupId>org.springframework.cloud</groupId>
+    <artifactId>spring-cloud-starter-netflix-hystrix-dashboard</artifactId>
+</dependency>
+```
+
+</details>
+
+
+----
+
 > Communication Between Services
 
  * REST (using RestTemplate or WebClient)
  * Feign Client (declarative REST client)
  * Messaging (Kafka, RabbitMQ)
-
-
-
 
 ----
 
@@ -366,21 +682,21 @@ cloud-config-server
   <tr>
     <td>
       <pre lang="xml">
-<dependency>
-    <groupId>org.springframework.cloud</groupId>
-    <artifactId>spring-cloud-config-server</artifactId>
-</dependency>
-<dependency>
-    <groupId>org.springframework.cloud</groupId>
-    <artifactId>spring-cloud-starter-netflix-eureka-client</artifactId>
-</dependency>
+&lt;dependency&gt;
+    &lt;groupId&gt;org.springframework.cloud&lt;/groupId&gt;
+    &lt;artifactId&gt;spring-cloud-config-server&lt;/artifactId&gt;
+&lt;/dependency&gt;
+&lt;dependency&gt;
+    &lt;groupId&gt;org.springframework.cloud&lt;/groupId&gt;
+    &lt;artifactId&gt;spring-cloud-starter-netflix-eureka-client&lt;/artifactId&gt;
+&lt;/dependency&gt;
       </pre>
     </td>
     <td>
       <pre lang="yml">
 server:
   port: 9296
-
+<br/>
 spring:
   application:
     name: CONFIG-SERVER
