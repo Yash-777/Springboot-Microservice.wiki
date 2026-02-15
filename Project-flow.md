@@ -1,5 +1,5 @@
 
-
+<details><summary>All my Services</summary>
 
 <table>
   <tr>
@@ -245,9 +245,11 @@ spring:
   </tr>
 </table>
 
+</details>
+
 ----
 
-> Eureka: Service Registry & Discovery
+<details><summary>Eureka: Service Registry & Discovery</summary>
 
 Eureka is Netflix's service registry that solves: "How do microservices find each other when they're running on different ports/servers?"
 
@@ -422,11 +424,11 @@ When Eureka returns multiple instances like localhost:8081, localhost:8082, the 
   </tr>
 </table>
 
+</details>
+
 ----
 
-> Spring Cloud Gateway
-
-Spring Cloud Gateway is an API Gateway that provides a single entry point for all microservices. It routes requests, handles cross-cutting concerns, and acts as a reverse proxy.
+<details><summary>Spring Cloud Gateway is an API Gateway that provides a single entry point for all microservices. It routes requests, handles cross-cutting concerns, and acts as a reverse proxy.</summary>
 
 <table>
   <tr>
@@ -527,6 +529,8 @@ eureka:
   </tr>
 </table>
 
+</details>
+
 <details><summary>Hystrix Dashboard (❌ DEPRECATED) - Circuit Breaker Monitoring, <code>New (Current) - Resilience4j</code></summary>
 
 Hystrix is Netflix's **fault tolerance library** that implements the **Circuit Breaker pattern**. The Hystrix Dashboard visualizes real-time health and metrics of your services.
@@ -561,6 +565,168 @@ These dependencies are DEPRECATED and NO LONGER AVAILABLE in recent Spring Cloud
 
 </details>
 
+----
+
+<details><summary>Spring Cloud Config Server - Centralized Configuration Management</summary>
+
+Spring Cloud Config Server provides centralized external configuration for all microservices. Change config in one place, all services get updated.
+
+Why Config Server?
+<table>
+  <tr>
+    <th>Without Config Server:</th>
+    <th>With Config Server:</th>
+  </tr>
+
+  <tr>
+    <td>
+      <pre lang="xml">
+user-service/application.yml
+product-service/application.yml
+order-service/application.yml
+payment-service/application.yml
+</br>
+Problem: 
+- Database URL changes → update in 10+ services
+- Feature flag changes → redeploy all services
+- Environment-specific configs scattered everywhere
+</pre>
+    </td>
+    <td>
+      <pre lang="yml">
+Config Server (Single Source of Truth)
+        ↓
+    Git Repository
+        ↓
+  ┌─────┴──────┬──────────┬──────────┐
+  ↓            ↓          ↓          ↓
+User       Product     Order      Payment
+Service    Service    Service    Service
+</pre>   </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <th>/pom.xml</th>
+    <th>/src/main/resources/application.yml</th>
+    <th>/src/main/java/com/../CloudConfigServerApplication.java</th>
+  </tr>
+
+  <tr>
+    <td>
+      <pre lang="xml">
+&lt;dependency&gt;
+    &lt;groupId&gt;org.springframework.cloud&lt;/groupId&gt;
+    &lt;artifactId&gt;spring-cloud-config-server&lt;/artifactId&gt;
+&lt;/dependency&gt;
+&lt;dependency&gt;
+    &lt;groupId&gt;org.springframework.cloud&lt;/groupId&gt;
+    &lt;artifactId&gt;spring-cloud-starter-netflix-eureka-client&lt;/artifactId&gt;
+&lt;/dependency&gt;
+      </pre>
+    </td>
+    <td>
+      <pre lang="yml">
+server:
+  port: 9296
+<br/>
+spring:
+  application:
+    name: CONFIG-SERVER
+  cloud:
+    config:
+      server:
+        git:
+          uri: https://github.com/shabbirdwd53/config-server
+          clone-on-start: true
+      </pre>
+    </td>
+    <td>
+      <pre lang="java">
+@SpringBootApplication
+@EnableEurekaClient
+@EnableConfigServer
+public class CloudConfigServerApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(CloudConfigServerApplication.class, args);
+    }
+}
+      </pre>
+    </td>
+  </tr>
+</table>
+
+> Configure Microservices (Config Clients)
+```xml
+<!-- Config Clients -->
+<dependency>
+   <groupId>org.springframework.cloud</groupId>
+   <artifactId>spring-cloud-starter-config</artifactId>
+</dependency>
+```
+Create bootstrap.yml (loads before application.yml)
+```yml
+# bootstrap.yml
+spring:
+  cloud:
+    config:
+      enabled: true
+      uri: http://localhost:9296
+```
+
+</details>
+
+<details><summary>Distributed Logging & Tracing in Microservices</summary>
+
+Problem: In microservices, a single user request flows through multiple services. How do you trace it?
+```
+User Request → Gateway → User Service → Order Service → Payment Service
+                                    ↓
+                              Product Service
+
+Which service failed? How long did each take?
+```
+Solution: Distributed tracing with Sleuth (trace IDs) + Zipkin (visualization)
+
+Key Concepts: 
+<ul>Trace ID & Span ID
+<li>Trace ID: Unique identifier for entire request flow
+<li>Span ID: Unique identifier for each service call
+</ul>
+Example:
+
+```
+[Gateway]     Trace: abc123, Span: 1
+    ↓
+[User Service]    Trace: abc123, Span: 2
+    ↓
+[Order Service]   Trace: abc123, Span: 3
+    ↓
+[Payment Service] Trace: abc123, Span: 4
+
+Same Trace ID = Same user request
+Different Span IDs = Different services
+```
+
+Setup Zipkin Server
+
+Setup Zipkin cleint: add below dependencies in my-services (user, order, department)
+
+Old Way (Deprecated):
+```xml
+<!-- ❌ Don't use - Sleuth deprecated -->
+<dependency>
+    <groupId>org.springframework.cloud</groupId>
+    <artifactId>spring-cloud-starter-sleuth</artifactId>
+</dependency>
+<dependency>
+    <groupId>org.springframework.cloud</groupId>
+    <artifactId>spring-cloud-starter-zipkin</artifactId>
+</dependency>
+```
+
+</details>
 
 ----
 
@@ -670,58 +836,7 @@ eureka:
 
 ----
 
-cloud-config-server
 
-<table>
-  <tr>
-    <th>/pom.xml</th>
-    <th>/src/main/resources/application.yml</th>
-    <th>/src/main/java/com/../CloudConfigServerApplication.java</th>
-  </tr>
-
-  <tr>
-    <td>
-      <pre lang="xml">
-&lt;dependency&gt;
-    &lt;groupId&gt;org.springframework.cloud&lt;/groupId&gt;
-    &lt;artifactId&gt;spring-cloud-config-server&lt;/artifactId&gt;
-&lt;/dependency&gt;
-&lt;dependency&gt;
-    &lt;groupId&gt;org.springframework.cloud&lt;/groupId&gt;
-    &lt;artifactId&gt;spring-cloud-starter-netflix-eureka-client&lt;/artifactId&gt;
-&lt;/dependency&gt;
-      </pre>
-    </td>
-    <td>
-      <pre lang="yml">
-server:
-  port: 9296
-<br/>
-spring:
-  application:
-    name: CONFIG-SERVER
-  cloud:
-    config:
-      server:
-        git:
-          uri: https://github.com/shabbirdwd53/config-server
-          clone-on-start: true
-      </pre>
-    </td>
-    <td>
-      <pre lang="java">
-@SpringBootApplication
-@EnableEurekaClient
-@EnableConfigServer
-public class CloudConfigServerApplication {
-    public static void main(String[] args) {
-        SpringApplication.run(CloudConfigServerApplication.class, args);
-    }
-}
-      </pre>
-    </td>
-  </tr>
-</table>
 
 ----
 
